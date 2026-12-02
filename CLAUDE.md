@@ -184,10 +184,14 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   succeeds with no kernel lines, so the script checks its stderr for the
   permissions hint (it doesn't pass `-q`, which hides that hint). Its
   pattern leaves out two kinds of message that happen when nothing is
-  wrong: "timing out command, waited 7s", which the kernel logs on every
-  disk several times a day as spun-down disks wake (their Spin_Up_Time is
-  about 7 s), and a bare "SATA link down", which empty ports log at every
-  boot.
+  wrong: "timing out command, waited 7s", and a bare "SATA link down",
+  which empty ports log at every boot. The 7 s isn't the disks' spin-up
+  time (8-10 s) or their 30 s timeout: it's the kernel's minimum timeout for
+  passthrough commands (SMART reads, power-state checks) that programs send
+  straight to a disk. One that reaches a disk mid-spin-up runs past it. The
+  likely sender was collectd's SMART plugin polling every 10 s, now every 5
+  minutes (`ubuntu/files/collectd.conf.d/smart.conf`), which should make
+  these rare.
 
 ## Shared files across mac/ubuntu
 
