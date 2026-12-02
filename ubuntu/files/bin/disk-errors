@@ -20,9 +20,12 @@ MAX_LINES=15
 
 # Kernel messages that mean a disk or its link misbehaved. Two kinds are left
 # out on purpose, because they happen when nothing is wrong:
-# - "timing out command, waited 7s": logged when a spun-down disk is woken (its
-#   Spin_Up_Time is about 7 s), several times a day on every disk. A disk that
-#   really hangs also logs an exception, a link reset or an I/O error.
+# - "timing out command, waited 7s": a passthrough command from a program (most
+#   likely collectd's SMART plugin) reached a disk while it was spinning up,
+#   which takes 8-10 s, and passed the kernel's 7 s minimum for such commands.
+#   Normal reads and writes have a 30 s timeout with retries, so they're
+#   unaffected. A disk that really hangs also logs an exception, a link reset
+#   or an I/O error.
 # - "SATA link down" alone: empty ports log it at every boot. A real drop also
 #   logs an exception and a link reset.
 PATTERN='I/O error|Medium Error|Unrecovered read error|critical medium error|EXT4-fs error|ata[0-9.]+: (exception Emask|failed command|hard resetting link|COMRESET failed|limiting SATA link speed)|nvme[0-9]+: I/O [0-9]+.*timeout'
