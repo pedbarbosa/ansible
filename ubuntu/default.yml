@@ -17,9 +17,11 @@
         autoremove: yes
         autoclean: yes
 
+    # memtest86+ adds "Memory test" entries to the GRUB menu, so RAM can be
+    # tested without a USB stick (boot one with `grub-reboot`).
     - name: ubuntu - check if base packages are installed
       apt:
-        name: bash-completion, curl, dos2unix, ethtool, git, iftop, iotop, lsof, mariadb-client, ncdu, net-tools, nmap, openssh-server, plocate, python3-requests, rsync, wget
+        name: bash-completion, curl, dos2unix, ethtool, git, iftop, iotop, lsof, mariadb-client, memtest86+, ncdu, net-tools, nmap, openssh-server, plocate, python3-requests, rsync, wget
         state: present
         update_cache: true
 
