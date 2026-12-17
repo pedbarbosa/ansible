@@ -301,8 +301,10 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   `openwrt/files/collectd.conf` via `community.openwrt.template`, rather than
   one `community.openwrt.uci` task per option — same reasoning as the
   mac/ubuntu playbooks' use of `template` over many individual edits: one
-  task, a readable whole-file diff under `-D`, and full check-mode support.
-  Which plugins render (`conntrack`/`dns`/`thermal` are router-only) is
+  task and full check-mode support. The file holds the MQTT password, so
+  it's `0600` and the task has `no_log: true`, which also hides its `-D`
+  diff (same as `wireless.yml`). To see what changed, compare the rendered
+  template with the device's file by hand. Which plugins render (`conntrack`/`dns`/`thermal` are router-only) is
   driven by `openwrt_collectd_plugins` in `group_vars`, mirroring the
   `openwrt_packages_common`/`openwrt_packages_router` split above — keep
   both splits in sync (a collectd plugin needs its `collectd-mod-*` package
@@ -389,8 +391,8 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   (a reboot or the daily cron reload can turn them back on). The script and init file are deployed
   with `community.openwrt.copy`, not `template`, because the script holds Home
   Assistant's own `{{ value_json... }}` templates; only
-  `/etc/blocklists-mqtt.conf` (broker and credentials, mode 0600) is a
-  template. It reuses collectd's broker and MQTT user
+  `/etc/blocklists-mqtt.conf` (broker and credentials, mode 0600, `no_log`)
+  is a template. It reuses collectd's broker and MQTT user
   (`openwrt_collectd_mqtt_host`/`_user`/`_password`): a separate user would
   isolate nothing, since both credentials live in plaintext on the same router.
   On a first check-mode run the init script's `copy` only simulates, so the
