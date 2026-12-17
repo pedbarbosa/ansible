@@ -62,7 +62,8 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
 - `ansible.builtin.command`/`shell`/`uri` tasks are **skipped** under `-C`
   check mode unless `check_mode: false` is set. This repo already forces a
   few tasks to always run (the `uri` release lookups in `ubuntu/pms.yml`,
-  the starship release lookup, version check and download in
+  the `.deb` download directory and downloads in `ubuntu/pms.yml` and
+  `ubuntu/trcc.yml`, the starship release lookup, version check and download in
   `ubuntu/zsh.yml`, the `~/.vim/autoload` folder in `mac/vim.yml` and
   `ubuntu/vim.yml`, the `packaging` bootstrap in `mac/default.yml`, the
   `python3-debian` install in `ubuntu/default.yml`) because later tasks in
@@ -111,6 +112,17 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   put keys in `/etc/apt/trusted.gpg.d/`, which trusts them for every repo.
 - The file names come from `name`, lowercased with `_`/spaces turned into
   `-` (`docker` → `docker.sources`, `/etc/apt/keyrings/docker.asc`).
+- Packages that only ship as `.deb` files on GitHub releases (snapraid,
+  snapraid-daemon and mergerfs in `ubuntu/pms.yml`, trcc-linux in
+  `ubuntu/trcc.yml`) are downloaded into `deb_cache_dir`
+  (`/var/cache/ansible-debs`, root-only), never `/tmp`, where another user
+  could swap the file before `apt` installs it. `get_url` checks each one
+  against the `digest` (`sha256:...`) the GitHub API lists for the asset.
+  That catches a corrupted or swapped download, not a bad release uploaded
+  by the project itself. A missing digest fails the run through `undef()`
+  rather than installing an unchecked file. Keep the `<name>_deb_name`
+  variable names: `ubuntu/tools/unmanaged-config` reads package names from
+  them.
 - There are no cleanup tasks for the old `.list` files or `trusted.gpg.d`
   keys these replaced: the one server they existed on has been migrated.
   A host still carrying them needs them removed by hand (or via
