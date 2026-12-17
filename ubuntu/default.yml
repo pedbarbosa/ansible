@@ -119,13 +119,17 @@
         group: root
         mode: 0755
 
+    # Anyone holding the URL can post to the channel, so only the user whose
+    # cron jobs call slack-notify can read it (and root, for snapraidd).
+    # no_log keeps the URL out of the -D diff.
     - name: slack-notify - configure webhook file
       copy:
         content: "{{ slack_notify_webhook_url }}\n"
         dest: /etc/slack-notify/webhook
-        owner: root
+        owner: "{{ main_user_account }}"
         group: root
-        mode: 0644
+        mode: 0600
+      no_log: true
 
     - name: slack-notify - install script
       copy:

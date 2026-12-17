@@ -49,14 +49,18 @@
         owner: root
         group: wheel
         mode: 0755
+    # Anyone holding the URL can post to the channel, so only the login user
+    # (whose launchd job calls slack-notify) can read it. no_log keeps the URL
+    # out of the -D diff.
     - name: slack-notify - Configure webhook file
       become: yes
       copy:
         content: "{{ slack_notify_webhook_url }}\n"
         dest: /etc/slack-notify/webhook
-        owner: root
+        owner: "{{ ansible_facts['user_id'] }}"
         group: wheel
-        mode: 0644
+        mode: 0600
+      no_log: true
     - name: slack-notify - Install script
       become: yes
       copy:
