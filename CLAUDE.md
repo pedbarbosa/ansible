@@ -357,6 +357,10 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   template (`openwrt/files/dropbear.conf`), identical across all hosts —
   restarts `dropbear` on change, since (unlike LuCI) it's a long-running
   daemon that needs to reload for e.g. a `Port` change to take effect.
+  `option Interface 'lan'` makes it listen on the LAN address only, so SSH
+  can't be reached from WAN or IoT even if a firewall rule opens it.
+  Ansible reaches every device on that address (`host` in secrets, which is
+  also the `lan` `ipaddr`), so the restart doesn't cut it off.
 - `openwrt/attendedsysupgrade.yml` (`/etc/config/attendedsysupgrade`) is
   likewise a single static template (`openwrt/files/attendedsysupgrade.conf`),
   identical across all hosts. No restart handler: like LuCI, ASU/`owut` only
