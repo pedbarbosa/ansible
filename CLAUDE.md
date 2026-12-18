@@ -367,13 +367,49 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   run on demand rather than as a long-running daemon.
 - `openwrt/adblock.yml` (`/etc/config/adblock`) targets `hosts: router`
   directly (not `openwrt` gated by a `group_names` check) since it's the
-  only file so far that doesn't apply to the APs at all. `adb_mailreceiver`/
-  `adb_mailsender` are `admin@{{ domain }}`/`router@{{ domain }}`, using the
-  shared `domain` secret (also used by `banip.yml` and `dhcp.yml`; it was
-  first added for the since-removed collectd Apache plugin) rather than
-  adding a new one, per explicit request.
+  only file so far that doesn't apply to the APs at all.
 - `openwrt/banip.yml` (`/etc/config/banip`) is router-only (same `hosts:
-  router` / `domain`-secret reasoning as `openwrt/adblock.yml` above).
+  router` reasoning as `openwrt/adblock.yml` above).
+- adblock and banIP report to Slack, not by mail. Neither has a setting for
+  a notification script, but both load every UCI option in their section
+  into a shell variable of the same name, after setting their defaults, so a
+  UCI option can replace an internal one:
+  - adblock: `adb_mailservice` points at `/usr/bin/adblock-slack` instead of
+    `/etc/adblock/adblock.mail`. `adb_mail` must stay `'1'`. adblock runs it
+    after every start, restart or reload that leaves it enabled (not on
+    resume, and not on errors).
+  - banIP: `ban_mailcmd` points at `/usr/bin/banip-slack` instead of
+    `msmtp`. banIP pipes its HTML mail into it, which the script throws away.
+    It only "mails" with `ban_mailnotification '1'` and a non-empty
+    `ban_mailreceiver`, hence the placeholder `'slack'`. It runs after every
+    start, restart or reload, and when banIP stops on an error.
+  - Both scripts post one line built from the service's runtime JSON in
+    `/var/run/<service>/` through the router's `slack-notify`. Both services
+    skip a hook that isn't executable, so a missing script (e.g. after a
+    sysupgrade, before Ansible runs again) just means no message.
+  - These overrides rely on adblock's and banIP's internals, not documented
+    options. If messages stop after a package update, check that
+    `adblock.sh` still calls `${adb_mailservice}` and `banip-functions.sh`'s
+    `f_mail` still calls `${ban_mailcmd}`, and that `f_conf` still runs after
+    those defaults are set.
+- `openwrt/slack_notify.yml` (router only) installs `/usr/bin/slack-notify`,
+  a BusyBox `sh` version of `ubuntu/files/slack-notify` (no Python on the
+  router) with the same interface: message from the arguments or stdin,
+  webhook from `/etc/slack-notify/webhook` (`slack_notify_webhook_url`, mode
+  0600, `no_log`). It builds the JSON with `jshn` and posts with
+  `uclient-fetch --header` (supported since uclient 2024-06), so no `curl`.
+  It's imported before `adblock.yml`/`banip.yml` so their restart handlers
+  find it.
+- `openwrt/cron.yml` also installs `/usr/bin/owut-check`, run daily at 08:00
+  from `crontab.root`. It runs `owut check --verbose` and says nothing when
+  there's no newer build. Otherwise it posts whether the upgrade is blocked
+  (listing packages missing from the new release and installed packages
+  whose build failed) or safe to run. It parses owut's text, which has no
+  machine-readable mode: the `Version-to` line, the "missing to-version" and
+  "installed locally, cannot upgrade" package lines, and the summary lines.
+  owut drops its colours when stdout isn't a terminal. If owut's wording
+  changes, the message degrades to the headline; a missing `Version-to`
+  line is reported as a failed check.
 - `openwrt/blocklists_mqtt.yml` (router only) installs `blocklists-mqtt`, a
   procd service with two instances. `watch` publishes Home Assistant MQTT
   discovery (`switch.router_adblock`, `switch.router_banip` and their
@@ -439,7 +475,7 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   VLANs is fully delegated to the router and IPv6 RA/DHCPv6 stay off
   network-wide (APs no longer run their own independent
   `ra`/`dhcpv6`/`ra_slaac` server as they did before). `domain` is the
-  same `domain` secret reused by `openwrt/adblock.yml`/`banip.yml`. Since the
+  `domain` secret. Since the
   template neuters both daemons everywhere except the router's dnsmasq,
   `openwrt/dhcp.yml` also disables the now-useless services outright rather
   than leaving do-nothing daemons running: `odhcpd` is stopped and disabled

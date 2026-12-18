@@ -1,10 +1,17 @@
 ---
-# root crontab - router only (adblock/banip periodic reloads; the APs don't
-# run either service)
+# root crontab - router only (adblock/banip periodic reloads, which the APs
+# don't run, and the daily owut-check)
 - name: openwrt/cron
   hosts: router
   gather_facts: false
   tasks:
+    # Daily firmware upgrade check, reported through slack-notify
+    - name: openwrt - Install owut-check
+      community.openwrt.copy:
+        src: files/owut-check
+        dest: /usr/bin/owut-check
+        mode: "0755"
+
     - name: openwrt - Configure root crontab
       community.openwrt.template:
         src: files/crontab.root

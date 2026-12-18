@@ -1,0 +1,27 @@
+#!/bin/sh
+# File managed by Ansible - https://github.com/pedbarbosa/ansible
+#
+# banip-slack: banIP's notification command, posting a one-line status to
+# Slack (slack-notify) in place of banIP's own HTML status mail.
+#
+# banIP has no setting for a notification script, only for the mail command
+# it pipes its status mail into: ban_mailcmd in /etc/config/banip replaces
+# msmtp with this script. banIP still only "mails" when ban_mailnotification
+# is '1' and ban_mailreceiver isn't empty. It does so after every start,
+# restart or reload, and when it stops on an error. The mail itself (msmtp's
+# arguments and the HTML on stdin) is thrown away; the status comes from
+# banIP's runtime file.
+
+cat >/dev/null
+
+RT=/var/run/banIP/banIP.runtime.json
+
+host=$(cat /proc/sys/kernel/hostname)
+status=$(jsonfilter -i "$RT" -e '@.status' 2>/dev/null)
+elements=$(jsonfilter -i "$RT" -e '@.element_count' 2>/dev/null)
+last_run=$(jsonfilter -i "$RT" -e '@.last_run' 2>/dev/null)
+
+message="$host: banIP ${status:-unknown}, ${elements:-0} elements (${last_run:-no run information})"
+[ "$status" = "active" ] || message="$message. See \`logread -e banIP\`"
+
+slack-notify "$message"
