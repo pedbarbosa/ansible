@@ -1,6 +1,8 @@
 ---
 # slack-notify (shell, no Python on the router) and its webhook - router only
-# for now: owut-check is its only user.
+# for now: adblock-slack, banip-slack and owut-check are its only users.
+# Imported before openwrt/adblock.yml and openwrt/banip.yml so the script is
+# in place when their handlers restart them.
 - name: openwrt/slack_notify
   hosts: router
   gather_facts: false

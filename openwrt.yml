@@ -44,8 +44,8 @@
 # per-host variation
 - import_playbook: openwrt/attendedsysupgrade.yml
 
-# slack-notify and its webhook - router only, used by the daily owut-check
-# below
+# slack-notify and its webhook - router only, used by the adblock/banIP
+# notifications and the daily owut-check below
 - import_playbook: openwrt/slack_notify.yml
 
 # adblock - router only (the APs don't run adblock/dnsmasq)
