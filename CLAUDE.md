@@ -374,6 +374,22 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   adding a new one, per explicit request.
 - `openwrt/banip.yml` (`/etc/config/banip`) is router-only (same `hosts:
   router` / `domain`-secret reasoning as `openwrt/adblock.yml` above).
+- `openwrt/slack_notify.yml` (router only) installs `/usr/bin/slack-notify`,
+  a BusyBox `sh` version of `ubuntu/files/slack-notify` (no Python on the
+  router) with the same interface: message from the arguments or stdin,
+  webhook from `/etc/slack-notify/webhook` (`slack_notify_webhook_url`, mode
+  0600, `no_log`). It builds the JSON with `jshn` and posts with
+  `uclient-fetch --header` (supported since uclient 2024-06), so no `curl`.
+- `openwrt/cron.yml` also installs `/usr/bin/owut-check`, run daily at 08:00
+  from `crontab.root`. It runs `owut check --verbose` and says nothing when
+  there's no newer build. Otherwise it posts whether the upgrade is blocked
+  (listing packages missing from the new release and installed packages
+  whose build failed) or safe to run. It parses owut's text, which has no
+  machine-readable mode: the `Version-to` line, the "missing to-version" and
+  "installed locally, cannot upgrade" package lines, and the summary lines.
+  owut drops its colours when stdout isn't a terminal. If owut's wording
+  changes, the message degrades to the headline; a missing `Version-to`
+  line is reported as a failed check.
 - `openwrt/blocklists_mqtt.yml` (router only) installs `blocklists-mqtt`, a
   procd service with two instances. `watch` publishes Home Assistant MQTT
   discovery (`switch.router_adblock`, `switch.router_banip` and their

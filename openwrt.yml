@@ -44,14 +44,18 @@
 # per-host variation
 - import_playbook: openwrt/attendedsysupgrade.yml
 
+# slack-notify and its webhook - router only, used by the daily owut-check
+# below
+- import_playbook: openwrt/slack_notify.yml
+
 # adblock - router only (the APs don't run adblock/dnsmasq)
 - import_playbook: openwrt/adblock.yml
 
 # banip - router only, same reasoning as adblock
 - import_playbook: openwrt/banip.yml
 
-# root crontab (daily adblock/banip reloads) - router only, same reasoning as
-# adblock/banip
+# root crontab (daily adblock/banip reloads and owut-check upgrade check) -
+# router only, same reasoning as adblock/banip
 - import_playbook: openwrt/cron.yml
 
 # blocklists-mqtt - adblock/banIP status, counts and on/off switches for Home

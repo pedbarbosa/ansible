@@ -1,0 +1,61 @@
+#!/bin/sh
+# File managed by Ansible - https://github.com/pedbarbosa/ansible
+#
+# owut-check: run `owut check` and tell Slack (slack-notify) whether a
+# firmware upgrade is waiting. Run daily from cron (crontab.root).
+#
+#   no newer build          says nothing
+#   upgrade blocked         says why: the packages missing from the new
+#                           release, and installed packages whose build failed
+#   upgrade possible        says it's safe to run `owut upgrade`
+#   owut itself failed      sends the end of its output
+#
+# `owut check` only reads from the upgrade and download servers: it never
+# builds or installs anything. owut drops its colours when its output isn't a
+# terminal, so the text below can be matched as is.
+
+host=$(cat /proc/sys/kernel/hostname)
+
+out=$(owut check --verbose 2>&1)
+rc=$?
+
+from=$(printf '%s\n' "$out" | sed -n 's/^Version-from  *\([^ ]*\).*/\1/p')
+to=$(printf '%s\n' "$out" | sed -n 's/^Version-to  *\([^ ]*\).*/\1/p')
+
+# No Version-to line: owut stopped before comparing anything (a server down,
+# no network, ...)
+if [ -z "$to" ]; then
+	{
+		echo "$host: owut check failed (exit $rc):"
+		printf '%s\n' "$out" | tail -n 5
+	} | slack-notify
+	exit 1
+fi
+
+case "$out" in
+	*"upgrade not necessary"*) exit 0 ;;
+esac
+
+# The lines owut prints without --verbose that say whether to upgrade. The
+# build failures line has its details URL on the next line.
+summary=$(printf '%s\n' "$out" | awk '
+	/package build failures affect/ { print; getline; sub(/^ +/, ""); print; next }
+	/packages missing in target|missing default packages|packages were downgraded|Checks reveal|safe to proceed/
+')
+# From the --verbose package lists: "<package>  <old version>  missing to-version"
+# and "<package>  <date> - package installed locally, cannot upgrade"
+missing=$(printf '%s\n' "$out" | awk '/missing to-version/ { printf "%s ", $1 }')
+failed=$(printf '%s\n' "$out" | awk '/installed locally, cannot upgrade/ { printf "%s ", $1 }')
+
+if [ "$rc" -eq 0 ]; then
+	headline="firmware upgrade $from → $to is ready, run \`owut upgrade\`"
+else
+	headline="firmware upgrade $from → $to is blocked"
+fi
+
+{
+	echo "$host: $headline"
+	[ -n "$summary" ] && printf '%s\n' "$summary"
+	[ -n "$missing" ] && echo "Missing: $missing"
+	[ -n "$failed" ] && echo "Build failures: $failed"
+} | slack-notify
