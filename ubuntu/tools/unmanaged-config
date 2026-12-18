@@ -236,8 +236,8 @@ def walk_tasks(tasks):
 
 def name_hint(raw):
     """Package or file name from a path built from facts set at run time, e.g.
-    "/tmp/mergerfs_{{ mergerfs_tag }}.deb" -> mergerfs,
-    "/tmp/{{ snapraid_daemon_deb_name }}" -> snapraid-daemon."""
+    "{{ deb_cache_dir }}/mergerfs_{{ mergerfs_tag }}.deb" -> mergerfs,
+    "{{ deb_cache_dir }}/{{ snapraid_daemon_deb_name }}" -> snapraid-daemon."""
     base = os.path.basename(str(raw))
     head = base.split("{{")[0].rstrip("_-.")
     if not head:

@@ -43,14 +43,19 @@ fi
 echo "Installing Ansible collections from 'requirements.yml' ..."
 ansible-galaxy collection install -r requirements.yml
 
-# Check if SSH server is set up
-if ! command -v systemctl is-active ssh.service &> /dev/null; then
-    echo "SSH isn't active, installing ..."
-    sudo apt install -y openssh-server
-fi
-if ! command -v systemctl is-enabled ssh.service &> /dev/null; then
-    echo "SSH isn't running, enabling..."
-    sudo systemctl enable --now ssh
+# Check if SSH server is set up (Debian/Ubuntu only: macOS has Remote Login)
+if is_debian; then
+    if ! dpkg -s openssh-server &> /dev/null; then
+        echo "SSH server isn't installed, installing ..."
+        sudo apt install -y openssh-server
+    fi
+    # Ubuntu 22.10+ starts sshd from ssh.socket, so either unit counts. With
+    # several units, is-enabled and is-active succeed if any one of them does.
+    if ! systemctl is-enabled --quiet ssh.socket ssh.service ||
+        ! systemctl is-active --quiet ssh.socket ssh.service; then
+        echo "SSH isn't enabled or running, enabling ..."
+        sudo systemctl enable --now ssh
+    fi
 fi
 
 # Generate a key pair

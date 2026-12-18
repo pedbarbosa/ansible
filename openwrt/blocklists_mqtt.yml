@@ -7,11 +7,13 @@
   hosts: router
   gather_facts: false
   tasks:
+    # no_log keeps the MQTT password out of the output, -D diff included
     - name: openwrt - Configure blocklists-mqtt credentials
       community.openwrt.template:
         src: files/blocklists-mqtt.conf
         dest: /etc/blocklists-mqtt.conf
         mode: "0600"
+      no_log: true
       notify: openwrt - Restart blocklists-mqtt
 
     # copy, not template: the script holds Home Assistant's own {{ ... }}

@@ -2,7 +2,7 @@
 
 Include /etc/ssh/sshd_config.d/*.conf
 
-ChallengeResponseAuthentication no
+KbdInteractiveAuthentication no
 UsePAM yes
 # Set here rather than by cloud-init's sshd_config.d/50-cloud-init.conf, which
 # ubuntu/default.yml removes. sshd keeps the first value it reads, so a file
@@ -14,6 +14,8 @@ PrintMotd yes
 
 # Hardening
 PermitRootLogin no
+# Drop a client that stops answering for 10 minutes (2 x 300 s)
+ClientAliveInterval 300
 ClientAliveCountMax 2
 Compression no
 LogLevel VERBOSE

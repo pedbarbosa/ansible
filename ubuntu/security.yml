@@ -30,6 +30,7 @@
       systemd:
         name: sysstat
         state: started
+        enabled: true
 
     - name: security - set SSH local banner
       copy:

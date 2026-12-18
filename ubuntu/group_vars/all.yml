@@ -25,6 +25,11 @@ zsh_plugins:
   - rsync
   - sudo
 
+# ubuntu/pms.yml, ubuntu/trcc.yml: where .deb files from GitHub releases are
+# downloaded and checked before apt installs them. Root-only, unlike /tmp,
+# where another user could swap the file between the download and the install.
+deb_cache_dir: /var/cache/ansible-debs
+
 # ubuntu/docker.yml, on hosts with an NVIDIA GPU. The version server-stack's
 # README installs for Jellyfin's transcoding.
 nvidia_driver_package: nvidia-driver-580

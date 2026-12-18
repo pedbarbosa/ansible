@@ -12,6 +12,16 @@
         state: present
         update_cache: true
 
+    # Forced in check mode: the downloads below are, and need it to exist
+    - name: pms - ensure the .deb download directory exists
+      file:
+        path: "{{ deb_cache_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: 0700
+      check_mode: false
+
     - name: pms - get the latest snapraid release
       uri:
         url: https://api.github.com/repos/amadvance/snapraid/releases/latest
@@ -24,6 +34,9 @@
       set_fact:
         snapraid_deb_name: "{{ (snapraid_latest.json.assets | selectattr('name', 'match', '.*_amd64\\.deb$') | first).name }}"
         snapraid_deb_url: "{{ (snapraid_latest.json.assets | selectattr('name', 'match', '.*_amd64\\.deb$') | first).browser_download_url }}"
+        # GitHub's SHA-256 of the asset. undef fails the run if it's missing
+        # rather than installing an unchecked file.
+        snapraid_deb_digest: "{{ (snapraid_latest.json.assets | selectattr('name', 'match', '.*_amd64\\.deb$') | first).digest | default(undef('no digest for the snapraid .deb'), true) }}"
 
     - name: pms - extract the snapraid package version
       set_fact:
@@ -38,13 +51,14 @@
     - name: pms - download the latest snapraid package if needed
       get_url:
         url: "{{ snapraid_deb_url }}"
-        dest: "/tmp/{{ snapraid_deb_name }}"
+        dest: "{{ deb_cache_dir }}/{{ snapraid_deb_name }}"
+        checksum: "{{ snapraid_deb_digest }}"
       when: snapraid_installed_version.stdout != snapraid_version
       check_mode: false
 
     - name: pms - install snapraid if needed
       apt:
-        deb: "/tmp/{{ snapraid_deb_name }}"
+        deb: "{{ deb_cache_dir }}/{{ snapraid_deb_name }}"
       when: snapraid_installed_version.stdout != snapraid_version
 
     - name: pms - get the latest snapraid-daemon release
@@ -59,6 +73,9 @@
       set_fact:
         snapraid_daemon_deb_name: "{{ (snapraid_daemon_latest.json.assets | selectattr('name', 'match', '.*_amd64\\.deb$') | first).name }}"
         snapraid_daemon_deb_url: "{{ (snapraid_daemon_latest.json.assets | selectattr('name', 'match', '.*_amd64\\.deb$') | first).browser_download_url }}"
+        # GitHub's SHA-256 of the asset. undef fails the run if it's missing
+        # rather than installing an unchecked file.
+        snapraid_daemon_deb_digest: "{{ (snapraid_daemon_latest.json.assets | selectattr('name', 'match', '.*_amd64\\.deb$') | first).digest | default(undef('no digest for the snapraid-daemon .deb'), true) }}"
 
     - name: pms - extract the snapraid-daemon package version
       set_fact:
@@ -73,13 +90,14 @@
     - name: pms - download the latest snapraid-daemon package if needed
       get_url:
         url: "{{ snapraid_daemon_deb_url }}"
-        dest: "/tmp/{{ snapraid_daemon_deb_name }}"
+        dest: "{{ deb_cache_dir }}/{{ snapraid_daemon_deb_name }}"
+        checksum: "{{ snapraid_daemon_deb_digest }}"
       when: snapraid_daemon_installed_version.stdout != snapraid_daemon_version
       check_mode: false
 
     - name: pms - install snapraid-daemon if needed
       apt:
-        deb: "/tmp/{{ snapraid_daemon_deb_name }}"
+        deb: "{{ deb_cache_dir }}/{{ snapraid_daemon_deb_name }}"
       when: snapraid_daemon_installed_version.stdout != snapraid_daemon_version
 
     - name: pms - configure snapraid.conf
@@ -133,16 +151,29 @@
       failed_when: false
       changed_when: false
 
+    # Only when needed, so a release without a .deb for this Ubuntu doesn't
+    # fail runs that have nothing to install
+    - name: pms - extract the MergerFS deb asset for this Ubuntu release
+      set_fact:
+        mergerfs_deb_url: "{{ (mergerfs_latest.json.assets | selectattr('name', 'equalto', mergerfs_asset_name) | first).browser_download_url }}"
+        # GitHub's SHA-256 of the asset. undef fails the run if it's missing
+        # rather than installing an unchecked file.
+        mergerfs_deb_digest: "{{ (mergerfs_latest.json.assets | selectattr('name', 'equalto', mergerfs_asset_name) | first).digest | default(undef('no digest for the mergerfs .deb'), true) }}"
+      when: mergerfs_installed_version.stdout == "" or mergerfs_installed_version.stdout is version(mergerfs_tag, '<')
+      vars:
+        mergerfs_asset_name: "mergerfs_{{ mergerfs_tag }}.ubuntu-{{ ansible_facts['lsb']['codename'] }}_amd64.deb"
+
     - name: pms - download the latest MergerFS package if needed
       get_url:
-        url: "https://github.com/trapexit/mergerfs/releases/download/{{ mergerfs_tag }}/mergerfs_{{ mergerfs_tag }}.ubuntu-{{ ansible_facts['lsb']['codename'] }}_amd64.deb"
-        dest: "/tmp/mergerfs_{{ mergerfs_tag }}.deb"
+        url: "{{ mergerfs_deb_url }}"
+        dest: "{{ deb_cache_dir }}/mergerfs_{{ mergerfs_tag }}.deb"
+        checksum: "{{ mergerfs_deb_digest }}"
       when: mergerfs_installed_version.stdout == "" or mergerfs_installed_version.stdout is version(mergerfs_tag, '<')
       check_mode: false
 
     - name: pms - install MergerFS if the latest version is newer or not installed
       apt:
-        deb: "/tmp/mergerfs_{{ mergerfs_tag }}.deb"
+        deb: "{{ deb_cache_dir }}/mergerfs_{{ mergerfs_tag }}.deb"
       when: mergerfs_installed_version.stdout == "" or mergerfs_installed_version.stdout is version(mergerfs_tag, '<')
 
   handlers:

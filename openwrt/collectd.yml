@@ -3,10 +3,14 @@
   hosts: openwrt
   gather_facts: false
   tasks:
+    # The file holds the MQTT password: 0600, and no_log keeps it out of the
+    # output. That also hides the -D diff.
     - name: openwrt - Configure collectd
       community.openwrt.template:
         src: files/collectd.conf
         dest: /etc/config/collectd
+        mode: "0600"
+      no_log: true
       notify: openwrt - Restart collectd
 
   handlers:

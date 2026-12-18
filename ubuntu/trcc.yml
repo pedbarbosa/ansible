@@ -20,6 +20,9 @@
       set_fact:
         trcc_linux_deb_name: "{{ (trcc_linux_latest.json.assets | selectattr('name', 'match', '^trcc-linux_[0-9.]+-[0-9]+_all\\.deb$') | first).name }}"
         trcc_linux_deb_url: "{{ (trcc_linux_latest.json.assets | selectattr('name', 'match', '^trcc-linux_[0-9.]+-[0-9]+_all\\.deb$') | first).browser_download_url }}"
+        # GitHub's SHA-256 of the asset. undef fails the run if it's missing
+        # rather than installing an unchecked file.
+        trcc_linux_deb_digest: "{{ (trcc_linux_latest.json.assets | selectattr('name', 'match', '^trcc-linux_[0-9.]+-[0-9]+_all\\.deb$') | first).digest | default(undef('no digest for the trcc-linux .deb'), true) }}"
 
     - name: trcc - extract the trcc-linux package version
       set_fact:
@@ -31,17 +34,30 @@
       failed_when: false
       changed_when: false
 
+    # Forced in check mode: the download below is, and needs it to exist
+    - name: trcc - ensure the .deb download directory exists
+      file:
+        path: "{{ deb_cache_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: 0700
+      become: yes
+      check_mode: false
+
     - name: trcc - download the latest trcc-linux package if needed
       get_url:
         url: "{{ trcc_linux_deb_url }}"
-        dest: "/tmp/{{ trcc_linux_deb_name }}"
+        dest: "{{ deb_cache_dir }}/{{ trcc_linux_deb_name }}"
+        checksum: "{{ trcc_linux_deb_digest }}"
+      become: yes
       when: trcc_linux_installed_version.stdout != trcc_linux_version
       check_mode: false
 
     # The package adds the udev rules and the trcc group they give the device to
     - name: trcc - install trcc-linux if needed
       apt:
-        deb: "/tmp/{{ trcc_linux_deb_name }}"
+        deb: "{{ deb_cache_dir }}/{{ trcc_linux_deb_name }}"
       become: yes
       when: trcc_linux_installed_version.stdout != trcc_linux_version
       notify: trcc - Restart
