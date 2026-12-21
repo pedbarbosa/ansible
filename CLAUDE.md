@@ -152,9 +152,9 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   (failures, and the containers `docker-update-all` restarted). `-v` prints
   progress to the console *and* always sends a Slack summary, even when
   there was nothing to do, so it doubles as a Slack connectivity check.
-  `-h` prints usage; an unknown option is an error. Exceptions:
-  `kodi-library-scan` never uses Slack, and `dhcp-stragglers` is an
-  interactive tool whose `-v` means "one field per line".
+  `-h` prints usage; an unknown option is an error. Exception:
+  `dhcp-stragglers` is an interactive tool whose `-v` means "one field per
+  line".
 - They run unattended from cron and report failures through `slack-notify`
   (installed to `/usr/local/bin` by `ubuntu/default.yml` and
   `mac/default.yml`). Cron's `PATH` may not include `/usr/local/bin`, so the
@@ -204,6 +204,44 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   likely sender was collectd's SMART plugin polling every 10 s, now every 5
   minutes (`ubuntu/files/collectd.conf.d/smart.conf`), which should make
   these rare.
+
+- `kodi-rescan-missing` (hourly, zsh) finds files under Kodi's sources
+  missing from its MariaDB database (`MyVideos<n>`), blanks `path.strHash`
+  for their folders and starts one `VideoLibrary.Scan`. It replaced
+  `kodi-library-scan` (a plain scan twice a day) and came from server-stack,
+  whose `.env` it still reads (`~/git/server-stack/.env`, or
+  `SERVER_STACK_ENV`) for `VIDEO_PATH` and the `KODI_*` settings, like
+  `ubuntu/dotfiles.yml` does. Why it exists, from Kodi 21 (Omega) source,
+  still true on master:
+  - **A show's hash is saved even when an episode doesn't match the episode
+    guide** (`OnProcessSeriesFolder` logs `no match for show` at debug level
+    and still returns `INFO_ADDED`). Later updates skip the show until its
+    folder mtimes change. Blanking the hash is what Kodi's own
+    `InvalidatePathHash` does.
+  - **`VideoLibrary.Scan` during a scan stops that scan and drops the new
+    request** (it runs the `UpdateLibrary` builtin, which toggles). Sonarr
+    and Radarr send one per series back to back, so the script waits for
+    `Library.IsScanningVideo` to be false first.
+  - **Kodi's source paths aren't necessarily the container's `/media`
+    mount**: they can be an `smb://` share of the same folder.
+    `KODI_VIDEO_PATH` (default `/media`) is the prefix swapped for
+    `VIDEO_PATH`, and Kodi stores `smb://` paths unencoded, so a plain prefix
+    swap matches. If no source falls under it the script fails rather than
+    report nothing missing.
+  - **Extras and specials are ignored on purpose** (`is_extra_or_special`):
+    files in an `Extras` folder below the show's or movie's own folder
+    (there's a real show called "Extras", so the show folder itself never
+    counts), and TV season 0 or episode 0, by file name (`S00E01`, `[0x01]`,
+    `[13x00]`) or by folder (`Season 0`, `Season 00`, `Specials`). Scrapers
+    often have no details for these.
+  - Files changed in the last 30 minutes are left to the scan Sonarr and
+    Radarr start after an import. Files still missing after 24 hours are
+    reported to Slack once each (list in
+    `~/.local/state/kodi-rescan-missing/stuck`).
+  - Kodi's web server login defaults to `kodi`/`kodi` when
+    `KODI_WEB_USER`/`KODI_WEB_PASSWORD` aren't set.
+  - `-n` is a dry run. It was tested against MariaDB and a stub JSON-RPC
+    server, not against a live Kodi.
 
 ## Shared files across mac/ubuntu
 
