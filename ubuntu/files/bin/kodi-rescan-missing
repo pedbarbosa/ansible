@@ -1,0 +1,427 @@
+#!/usr/bin/env zsh
+#
+# Find video files that Kodi's library is missing, and make Kodi scan them in.
+#
+# When Kodi scans a TV show it saves a hash of the show's folders, even when an
+# episode in them didn't match the scraper's episode guide (TMDb often lists a
+# new episode only hours after it airs). Later library updates find the hash
+# unchanged and skip the show, so the episode stays out until it's scanned by
+# hand.
+#
+# This compares the files under Kodi's movie and TV sources with the files in
+# its database, clears the saved hash of each folder holding a missing file (as
+# Kodi does itself when an item is refreshed), and starts one library update
+# once no other scan is running. It tells Slack (via slack-notify) which files
+# were added, and, once per file, which are still missing after STUCK_HOURS.
+# Silent otherwise, unless -v is given.
+#
+# Its settings (VIDEO_PATH and the KODI_* variables) come from server-stack's
+# .env, at ~/git/server-stack/.env unless SERVER_STACK_ENV gives another path.
+
+set -u
+setopt pipefail
+IFS=$'\n\t'
+zmodload zsh/datetime zsh/system
+
+MARIADB_CONTAINER=mariadb
+# Newer files are left to the scan Sonarr and Radarr start after an import.
+# This also lets the TV scraper's cached episode guide (kept 15 minutes) expire.
+MIN_AGE_MINUTES=30
+# Files still missing after this long are reported to Slack, once each
+STUCK_HOURS=24
+# How long to wait for another scan to end, and then for ours
+SCAN_WAIT_SECONDS=1800
+# Longest file list in a Slack message
+LIST_MAX=20
+VIDEO_EXTENSIONS=(mkv mp4 m4v avi mov wmv ts m2ts mpg mpeg webm)
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/kodi-rescan-missing"
+
+VERBOSE=0
+DRY_RUN=0
+
+# cron's PATH may not include /usr/local/bin
+SLACK_NOTIFY=$(command -v slack-notify || echo /usr/local/bin/slack-notify)
+
+usage() {
+    cat <<EOF
+Usage: $0 [-n] [-v] [-h]
+  -n    Only list the missing files: don't change Kodi's database or start a scan
+  -v    Print what's found and done, and always send a Slack summary
+  -h    Show this help and exit
+
+Settings are read from server-stack's .env: set SERVER_STACK_ENV to use
+another file than $HOME/git/server-stack/.env.
+EOF
+}
+
+debug() { if [[ $VERBOSE -eq 1 ]]; then printf '%s\n' "$1"; fi }
+
+notify() {
+    if ! printf '%s\n' "$1" | "$SLACK_NOTIFY"; then
+        printf '%s\n' "WARNING: Failed to send the Slack notification" >&2
+    fi
+}
+
+error() {
+    printf '%s\n' "ERROR: $1" >&2
+    notify "🚨 kodi-rescan-missing: $1"
+    exit 1
+}
+
+while getopts "nvh" opt; do
+    case "${opt}" in
+        n) DRY_RUN=1 ;;
+        v) VERBOSE=1 ;;
+        h) usage; exit 0 ;;
+        *) usage >&2; exit 1 ;;
+    esac
+done
+shift $((OPTIND - 1))
+
+get_env_var() {
+    local key="$1" file="$2" val
+    val=$(grep -E "^${key}=" "$file" | tail -n1 | sed -E 's/^[^=]*=//; s/[[:space:]]*$//; s/^"(.*)"$/\1/' || true)
+    printf '%s' "${val:-}"
+}
+
+ENV_FILE="${SERVER_STACK_ENV:-$HOME/git/server-stack/.env}"
+[[ -r "$ENV_FILE" ]] || error "Can't read server-stack's settings in '${ENV_FILE}' (set SERVER_STACK_ENV to its .env)"
+STACK_DIR=${ENV_FILE:A:h}
+
+VIDEO_PATH=$(get_env_var "VIDEO_PATH" "$ENV_FILE")
+[[ -n "${VIDEO_PATH}" ]] || error "Variable 'VIDEO_PATH' isn't set in '${ENV_FILE}'"
+# Docker Compose reads a relative path from the stack's folder
+[[ "$VIDEO_PATH" == /* ]] || VIDEO_PATH="${STACK_DIR}/${VIDEO_PATH#./}"
+VIDEO_PATH=${VIDEO_PATH%/}
+
+# The path Kodi's sources use for VIDEO_PATH: by default where
+# profiles/media.yaml mounts it in the kodi container, or a share such as
+# smb://server/video when Kodi reaches the files over the network
+KODI_VIDEO_PATH=$(get_env_var "KODI_VIDEO_PATH" "$ENV_FILE")
+KODI_VIDEO_PATH=${${KODI_VIDEO_PATH:-/media}%/}
+
+KODI_JSONRPC_URL=$(get_env_var "KODI_JSONRPC_URL" "$ENV_FILE")
+KODI_JSONRPC_URL=${KODI_JSONRPC_URL:-http://localhost:8088/jsonrpc}
+# Kodi's web server login, kodi/kodi unless set
+KODI_WEB_USER=$(get_env_var "KODI_WEB_USER" "$ENV_FILE")
+KODI_WEB_USER=${KODI_WEB_USER:-kodi}
+KODI_WEB_PASSWORD=$(get_env_var "KODI_WEB_PASSWORD" "$ENV_FILE")
+KODI_WEB_PASSWORD=${KODI_WEB_PASSWORD:-kodi}
+
+# One run at a time: a scan can outlast the gap between cron runs
+mkdir -p "$STATE_DIR" && : >> "${STATE_DIR}/lock" || error "Can't create '${STATE_DIR}/lock'"
+zsystem flock -t 0 "${STATE_DIR}/lock" 2>/dev/null || { debug "Another run is in progress, exiting."; exit 0; }
+STUCK_FILE="${STATE_DIR}/stuck"
+
+TMP_DIR=$(mktemp -d) || error "Can't create a temporary folder"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+KODI_DB=""
+
+# Runs the SQL on stdin in Kodi's video database (or none, until KODI_DB is
+# known). The mariadb container's MYSQL_PWD logs root in.
+sql() {
+    docker exec -i "$MARIADB_CONTAINER" mariadb -uroot --batch --skip-column-names --raw \
+        --default-character-set=utf8mb4 ${KODI_DB:+"$KODI_DB"}
+}
+
+sql_quote() {
+    local s=${1//\\/\\\\} q="'"
+    printf "'%s'" "${s//$q/$q$q}"
+}
+
+# Prints the full path of every file Kodi has as a movie, episode, music
+# video or extra, sorted. Each part of a stacked (multi-part) file is listed.
+kodi_files() {
+    sql <<'EOF' | awk '
+        /^stack:\/\// {
+            sub(/^stack:\/\//, "")
+            n = split($0, parts, / , /)
+            for (i = 1; i <= n; i++) { gsub(/,,/, ",", parts[i]); print parts[i] }
+            next
+        }
+        { print }' | LC_ALL=C sort -u
+SELECT IF(f.strFilename LIKE 'stack://%', f.strFilename, CONCAT(p.strPath, f.strFilename))
+FROM files f JOIN path p ON p.idPath = f.idPath
+WHERE f.idFile IN (SELECT idFile FROM episode UNION SELECT idFile FROM movie
+                   UNION SELECT idFile FROM musicvideo UNION SELECT idFile FROM videoversion);
+EOF
+}
+
+jsonrpc() {
+    local config=""
+    if [[ -n "$KODI_WEB_USER" ]]; then
+        local cred="${KODI_WEB_USER}:${KODI_WEB_PASSWORD}"
+        cred=${cred//\\/\\\\}
+        config="user = \"${cred//\"/\\\"}\""
+    fi
+    # Credentials go through stdin, so they don't show in the process list
+    curl -fsS --max-time 15 --config - -H 'Content-Type: application/json' \
+        --data "$1" "$KODI_JSONRPC_URL" <<<"$config"
+}
+
+# Prints "scanning" or "idle"; fails if Kodi doesn't answer
+scan_state() {
+    local response
+    response=$(jsonrpc '{"jsonrpc":"2.0","id":1,"method":"XBMC.GetInfoBooleans","params":{"booleans":["Library.IsScanningVideo"]}}') || return 1
+    if [[ "$response" =~ '"Library\.IsScanningVideo" *: *true' ]]; then
+        printf 'scanning'
+    elif [[ "$response" =~ '"Library\.IsScanningVideo" *: *false' ]]; then
+        printf 'idle'
+    else
+        return 1
+    fi
+}
+
+# Waits up to $1 seconds for Kodi to finish scanning. Returns 1 on timeout,
+# 2 if Kodi doesn't answer.
+wait_until_idle() {
+    local deadline=$((SECONDS + $1)) state
+    while true; do
+        state=$(scan_state) || return 2
+        [[ "$state" == idle ]] && return 0
+        (( SECONDS < deadline )) || return 1
+        sleep 5
+    done
+}
+
+# Prints the files in $@, at most LIST_MAX, as a bullet list relative to Kodi's media folder
+bullets() {
+    local file
+    for file in "${@[1,$LIST_MAX]}"; do
+        printf '\n• %s' "${file#$KODI_VIDEO_PATH/}"
+    done
+    (( $# <= LIST_MAX )) || printf '\n…and %d more' $(( $# - LIST_MAX ))
+}
+
+# Succeeds for files left out on purpose, as scrapers often have no details for
+# them: anything in an "Extras" folder below a show's or movie's own folder (a
+# show can itself be called "Extras"), and TV specials: season 0 or episode 0,
+# by the file's name (S00E01, 0x01) or its folder (Season 0, Specials).
+# $1: file, $2: its source's root, $3: the source's content
+is_extra_or_special() {
+    local file=$1 root=$2 content=$3 dir name season episode
+    local -a dirs=(${(s:/:)${file#$root}})
+    # The folders between the show's or movie's own folder and the file
+    dirs=("${(@)dirs[2,-2]}")
+    for dir in "${dirs[@]}"; do
+        [[ "${dir:l}" == extras ]] && return 0
+    done
+    [[ "$content" == tvshows ]] || return 1
+    for dir in "${dirs[@]}"; do
+        [[ "${dir:l}" =~ '^(season[ ._-]*0+|specials)$' ]] && return 0
+    done
+    name=${file:t:l}
+    if [[ "$name" =~ '(^|[^a-z0-9])s([0-9]{1,3})[ ._-]*e([0-9]{1,4})' ]] \
+        || [[ "$name" =~ '(^|[^a-z0-9])([0-9]{1,2})x([0-9]{1,3})([^a-z0-9]|$)' ]]; then
+        season=$match[2]
+        episode=$match[3]
+        (( season == 0 || episode == 0 )) && return 0
+    fi
+    return 1
+}
+
+FAILURES=()
+
+# Kodi's video database is the newest MyVideos<schema>
+KODI_DB=$(print 'SHOW DATABASES' | sql | grep -E '^MyVideos[0-9]+$' | sort -V | tail -n1) \
+    || error "Can't list the databases in the '${MARIADB_CONTAINER}' container"
+[[ -n "$KODI_DB" ]] || error "No MyVideos database found in the '${MARIADB_CONTAINER}' container"
+debug "Kodi's video database: ${KODI_DB}"
+
+SOURCES=(${(f)"$(print "SELECT strContent, COALESCE(noUpdate, 0), strPath FROM path WHERE strContent IN ('movies', 'tvshows');" | sql)"}) \
+    || error "Can't read Kodi's sources from '${KODI_DB}'"
+[[ ${#SOURCES[@]} -gt 0 ]] || error "Kodi has no movie or TV show sources in '${KODI_DB}'"
+
+# Folders set to content "None" under a source
+EXCLUDED=(${(f)"$(print 'SELECT strPath FROM path WHERE exclude = 1;' | sql)"}) \
+    || error "Can't read Kodi's excluded folders from '${KODI_DB}'"
+
+EXT_ARGS=()
+for ext in "${VIDEO_EXTENSIONS[@]}"; do EXT_ARGS+=(-o -iname "*.${ext}"); done
+EXT_ARGS=("${EXT_ARGS[@][2,-1]}")
+
+typeset -A CTIME ROOT_OF
+TOO_NEW=0
+IGNORED=0
+CHECKED=0
+OUTSIDE=()
+for source in "${SOURCES[@]}"; do
+    content=${source%%$'\t'*}
+    rest=${source#*$'\t'}
+    no_update=${rest%%$'\t'*}
+    root=${rest#*$'\t'}
+
+    if [[ "$no_update" == 1 ]]; then
+        debug "Skipping ${root}: excluded from library updates"
+        continue
+    fi
+    if [[ "$root" != "$KODI_VIDEO_PATH"/* ]]; then
+        debug "Skipping ${root}: not under ${KODI_VIDEO_PATH} (KODI_VIDEO_PATH), so not in VIDEO_PATH"
+        OUTSIDE+=("$root")
+        continue
+    fi
+    host_root="${VIDEO_PATH}${root#$KODI_VIDEO_PATH}"
+    if [[ ! -d "$host_root" ]]; then
+        FAILURES+=("${root}: Kodi's source folder isn't at '${host_root}'")
+        continue
+    fi
+    (( CHECKED++ ))
+    debug "Checking ${root} in ${host_root}"
+
+    # Kodi's default exclusions: samples, and trailers for movies
+    exclude_re='[-._ /!]sample[-._ /]'
+    [[ "$content" == movies ]] && exclude_re+='|-trailer'
+
+    # Kodi skips folders that hold a .nomedia file, and hidden files and folders
+    nomedia=(${(f)"$(find "$host_root" -name .nomedia -printf '%h/\n' 2>/dev/null)"})
+    skip_prefixes=("${EXCLUDED[@]}")
+    for dir in "${nomedia[@]}"; do skip_prefixes+=("${root}${dir#$host_root}"); done
+
+    for line in ${(f)"$(find "$host_root" -mindepth 1 -name '.*' -prune -o -type f \( "${EXT_ARGS[@]}" \) -printf '%C@\t%p\n' 2>/dev/null)"}; do
+        ctime=${line%%[.$'\t']*}
+        file="${root}${line#*$'\t'$host_root}"
+        [[ "${file:l}" =~ "$exclude_re" ]] && continue
+        skip=0
+        for prefix in "${skip_prefixes[@]}"; do
+            [[ "$file" == "$prefix"* ]] && { skip=1; break; }
+        done
+        (( skip )) && continue
+        if is_extra_or_special "$file" "$root" "$content"; then
+            (( IGNORED++ ))
+            continue
+        fi
+        if (( EPOCHSECONDS - ctime < MIN_AGE_MINUTES * 60 )); then
+            (( TOO_NEW++ ))
+            continue
+        fi
+        CTIME[$file]=$ctime
+        ROOT_OF[$file]=$root
+    done
+done
+
+# With no source checked, every file would look present: fail instead
+if [[ $CHECKED -eq 0 && ${#OUTSIDE[@]} -gt 0 ]]; then
+    error "None of Kodi's sources (${(j:, :)OUTSIDE}) is under KODI_VIDEO_PATH (${KODI_VIDEO_PATH}): set it in '${ENV_FILE}' to the path Kodi uses for VIDEO_PATH"
+fi
+[[ $CHECKED -gt 0 ]] || error "None of Kodi's sources could be checked${FAILURES:+: ${(j:; :)FAILURES}}"
+
+print -rl -- "${(@k)CTIME}" | LC_ALL=C sort -u > "${TMP_DIR}/disk"
+kodi_files > "${TMP_DIR}/kodi" || error "Can't read Kodi's files from '${KODI_DB}'"
+MISSING=(${(f)"$(LC_ALL=C comm -23 "${TMP_DIR}/disk" "${TMP_DIR}/kodi")"})
+
+debug "Files on disk: ${#CTIME[@]} (and ${TOO_NEW} newer than ${MIN_AGE_MINUTES} minutes, left for now; ${IGNORED} extras and specials ignored)"
+debug "Missing from Kodi's library: ${#MISSING[@]}"
+for file in "${MISSING[@]}"; do debug "  ${file}"; done
+
+if [[ $DRY_RUN -eq 1 ]]; then
+    for failure in "${FAILURES[@]}"; do printf '%s\n' "ERROR: $failure" >&2; done
+    [[ $VERBOSE -eq 1 || ${#MISSING[@]} -eq 0 ]] || print -rl -- "${MISSING[@]}"
+    [[ ${#FAILURES[@]} -eq 0 ]]
+    exit
+fi
+
+ADDED=()
+STILL_MISSING=()
+if [[ ${#MISSING[@]} -gt 0 ]]; then
+    # Another scan stops if a new one is asked for while it runs (and the new
+    # one isn't started), so wait for Kodi to be idle
+    wait_until_idle "$SCAN_WAIT_SECONDS"
+    case $? in
+        1) error "Kodi was still scanning after ${SCAN_WAIT_SECONDS} seconds, so no scan was started" ;;
+        2) error "Kodi doesn't answer at ${KODI_JSONRPC_URL}" ;;
+    esac
+
+    # Clear the hash of the source folder and each folder down to the file,
+    # so Kodi's scan looks inside them again
+    typeset -U dirs
+    dirs=()
+    for file in "${MISSING[@]}"; do
+        root=${ROOT_OF[$file]}
+        dir=${file:h}
+        while [[ "${dir}/" != "$root" && "${dir}/" == "$root"* ]]; do
+            dirs+=("${dir}/")
+            dir=${dir:h}
+        done
+        dirs+=("$root")
+    done
+    quoted=()
+    for dir in "${dirs[@]}"; do quoted+=("$(sql_quote "$dir")"); done
+    print "UPDATE path SET strHash = '' WHERE strPath IN (${(j:, :)quoted});" | sql \
+        || error "Can't clear the folder hashes in '${KODI_DB}'"
+    debug "Cleared the hash of ${#dirs[@]} folders"
+
+    response=$(jsonrpc '{"jsonrpc":"2.0","id":1,"method":"VideoLibrary.Scan","params":{"showdialogs":false}}') \
+        || error "Can't start a library update at ${KODI_JSONRPC_URL}"
+    [[ "$response" =~ '"result" *: *"OK"' ]] || error "Kodi didn't start a library update: ${response}"
+    debug "Started a library update"
+
+    # Give the scan time to start, then wait for it to end
+    for _ in {1..30}; do
+        [[ "$(scan_state)" == scanning ]] && break
+        sleep 1
+    done
+    wait_until_idle "$SCAN_WAIT_SECONDS"
+    case $? in
+        1) FAILURES+=("the library update was still running after ${SCAN_WAIT_SECONDS} seconds, so these results may be incomplete") ;;
+        2) error "Kodi stopped answering at ${KODI_JSONRPC_URL} during the library update" ;;
+    esac
+
+    kodi_files > "${TMP_DIR}/kodi" || error "Can't read Kodi's files from '${KODI_DB}'"
+    typeset -A IN_KODI
+    for file in ${(f)"$(<"${TMP_DIR}/kodi")"}; do IN_KODI[$file]=1; done
+    for file in "${MISSING[@]}"; do
+        if (( ${+IN_KODI[$file]} )); then ADDED+=("$file"); else STILL_MISSING+=("$file"); fi
+    done
+fi
+
+# Files missing for over STUCK_HOURS: report each once, and again only if it
+# goes missing a second time
+STUCK=()
+for file in "${STILL_MISSING[@]}"; do
+    ctime=${CTIME[$file]}
+    (( EPOCHSECONDS - ctime >= STUCK_HOURS * 3600 )) && STUCK+=("$file")
+done
+typeset -A REPORTED
+if [[ -r "$STUCK_FILE" ]]; then
+    for file in ${(f)"$(<"$STUCK_FILE")"}; do REPORTED[$file]=1; done
+fi
+NEW_STUCK=()
+for file in "${STUCK[@]}"; do (( ${+REPORTED[$file]} )) || NEW_STUCK+=("$file"); done
+print -rl -- "${STUCK[@]}" > "$STUCK_FILE" || FAILURES+=("can't write '${STUCK_FILE}'")
+
+MESSAGE=""
+if [[ ${#ADDED[@]} -gt 0 ]]; then
+    MESSAGE+="kodi-rescan-missing: added ${#ADDED[@]} files to Kodi's library:$(bullets "${ADDED[@]}")"
+fi
+if [[ ${#NEW_STUCK[@]} -gt 0 ]]; then
+    [[ -z "$MESSAGE" ]] || MESSAGE+=$'\n'
+    MESSAGE+="⚠️ kodi-rescan-missing: ${#NEW_STUCK[@]} files still aren't in Kodi's library after ${STUCK_HOURS} hours, check their names and the scraper's episode guide:$(bullets "${NEW_STUCK[@]}")"
+fi
+if [[ $VERBOSE -eq 1 && -z "$MESSAGE" && ${#FAILURES[@]} -eq 0 ]]; then
+    if [[ ${#STILL_MISSING[@]} -gt 0 ]]; then
+        MESSAGE="kodi-rescan-missing: ${#STILL_MISSING[@]} files still aren't in Kodi's library, retrying next run:$(bullets "${STILL_MISSING[@]}")"
+    else
+        MESSAGE="kodi-rescan-missing: Kodi's library has all ${#CTIME[@]} files"
+    fi
+fi
+
+if [[ ${#FAILURES[@]} -gt 0 ]]; then
+    FAILED="🚨 kodi-rescan-missing failed:"
+    for failure in "${FAILURES[@]}"; do
+        FAILED+=$'\n'"• $failure"
+    done
+    printf '%s\n' "$FAILED" >&2
+    if [[ -n "$MESSAGE" ]]; then
+        MESSAGE="$FAILED"$'\n'"$MESSAGE"
+    else
+        MESSAGE="$FAILED"
+    fi
+fi
+
+if [[ -n "$MESSAGE" ]]; then
+    debug "$MESSAGE"
+    notify "$MESSAGE"
+fi
+
+[[ ${#FAILURES[@]} -eq 0 ]]
