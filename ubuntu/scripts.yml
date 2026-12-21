@@ -51,14 +51,6 @@
         # Run by hand; kept with the OpenWrt playbooks it belongs to
         - "{{ playbook_dir }}/../openwrt/tools/dhcp-stragglers"
 
-    # kodi-rescan-missing replaced kodi-library-scan: Kodi doesn't need a
-    # scan on a schedule, only one for the files its library missed. Remove
-    # once the server has been run against.
-    - name: scripts - remove kodi-library-scan
-      file:
-        path: ~/bin/kodi-library-scan
-        state: absent
-
     # The login user's crontab. Each job is tracked by the "#Ansible: <name>"
     # comment above it, so entries added by hand are left alone (and entries
     # from before this play have to be removed by hand once). The jobs report
