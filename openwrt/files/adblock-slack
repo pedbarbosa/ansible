@@ -1,0 +1,21 @@
+#!/bin/sh
+# File managed by Ansible - https://github.com/pedbarbosa/ansible
+#
+# adblock-slack: adblock's notification script, posting a one-line status to
+# Slack (slack-notify) in place of adblock's own HTML status mail.
+#
+# adb_mailservice in /etc/config/adblock points adblock here instead of its
+# stock /etc/adblock/adblock.mail (adb_mail must stay '1'). adblock runs it
+# after every start, restart or reload that leaves it enabled, as it did the
+# mail, by which point it has written its runtime file. A report sent with
+# `adblock.sh mail` is passed as $1 and ignored: the status line is the same.
+
+RT=/var/run/adblock/adblock.runtime.json
+
+host=$(cat /proc/sys/kernel/hostname)
+status=$(jsonfilter -i "$RT" -e '@.adblock_status' 2>/dev/null)
+count=$(jsonfilter -i "$RT" -e '@.blocked_domains' 2>/dev/null)
+feeds=$(jsonfilter -i "$RT" -e '@.active_feeds[*]' 2>/dev/null | wc -l)
+last_run=$(jsonfilter -i "$RT" -e '@.last_run' 2>/dev/null)
+
+slack-notify "$host: adblock ${status:-unknown}, ${count:-0} domains blocked from $feeds feeds (${last_run:-no run information})"

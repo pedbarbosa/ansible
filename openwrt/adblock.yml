@@ -3,6 +3,15 @@
   hosts: router
   gather_facts: false
   tasks:
+    # adb_mailservice in adblock.conf runs this in place of adblock's status
+    # mail. adblock skips a hook that isn't executable, so the order of these
+    # two tasks doesn't matter.
+    - name: openwrt - Install adblock-slack
+      community.openwrt.copy:
+        src: files/adblock-slack
+        dest: /usr/bin/adblock-slack
+        mode: "0755"
+
     - name: openwrt - Configure adblock
       community.openwrt.template:
         src: files/adblock.conf

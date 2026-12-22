@@ -3,6 +3,15 @@
   hosts: router
   gather_facts: false
   tasks:
+    # ban_mailcmd in banip.conf runs this in place of msmtp, so banIP's
+    # status "mail" goes to Slack. banIP skips a mail command that isn't
+    # executable, so the order of these two tasks doesn't matter.
+    - name: openwrt - Install banip-slack
+      community.openwrt.copy:
+        src: files/banip-slack
+        dest: /usr/bin/banip-slack
+        mode: "0755"
+
     - name: openwrt - Configure banip
       community.openwrt.template:
         src: files/banip.conf

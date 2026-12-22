@@ -1,0 +1,38 @@
+#!/bin/sh
+# File managed by Ansible - https://github.com/pedbarbosa/ansible
+#
+# slack-notify: post a message to Slack through an incoming webhook. The
+# OpenWrt counterpart of ubuntu/files/slack-notify, in shell since there's no
+# Python here. The message is the arguments, or stdin when there are none; an
+# empty message sends nothing. The webhook URL is read from
+# /etc/slack-notify/webhook.
+
+. /usr/share/libubox/jshn.sh
+
+WEBHOOK_FILE=/etc/slack-notify/webhook
+TIMEOUT=10
+
+webhook=$(cat "$WEBHOOK_FILE" 2>/dev/null)
+if [ -z "$webhook" ]; then
+	echo "Unable to read Slack webhook from $WEBHOOK_FILE" >&2
+	exit 1
+fi
+
+if [ $# -gt 0 ]; then
+	message="$*"
+else
+	message=$(cat)
+fi
+[ -z "$(printf '%s' "$message" | tr -d '[:space:]')" ] && exit 0
+
+# jshn does the JSON escaping (quotes, newlines, backslashes)
+json_init
+json_add_string text "$message"
+body=$(json_dump)
+
+if ! uclient-fetch -q -T "$TIMEOUT" -O /dev/null \
+	--header 'Content-Type: application/json' \
+	--post-data "$body" "$webhook"; then
+	echo "Failed to send Slack notification" >&2
+	exit 1
+fi

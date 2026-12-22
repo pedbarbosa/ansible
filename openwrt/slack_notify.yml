@@ -1,0 +1,28 @@
+---
+# slack-notify (shell, no Python on the router) and its webhook - router only
+# for now: adblock-slack, banip-slack and owut-check are its only users.
+# Imported before openwrt/adblock.yml and openwrt/banip.yml so the script is
+# in place when their handlers restart them.
+- name: openwrt/slack_notify
+  hosts: router
+  gather_facts: false
+  tasks:
+    - name: openwrt - Create the slack-notify config directory
+      community.openwrt.file:
+        path: /etc/slack-notify
+        state: directory
+        mode: "0700"
+
+    # no_log keeps the webhook URL out of the output, -D diff included
+    - name: openwrt - Configure the slack-notify webhook
+      community.openwrt.template:
+        src: files/slack-notify.webhook
+        dest: /etc/slack-notify/webhook
+        mode: "0600"
+      no_log: true
+
+    - name: openwrt - Install slack-notify
+      community.openwrt.copy:
+        src: files/slack-notify
+        dest: /usr/bin/slack-notify
+        mode: "0755"
