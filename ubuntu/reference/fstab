@@ -8,6 +8,15 @@
 # The data disks and parity are ext4 under SnapRAID (ubuntu/pms.yml), pooled
 # by mergerfs at storage_mount. On the server the pool's branch list is a glob
 # matching the data mounts, which mergerfs expands itself.
+#
+# mergerfs expands that glob only once, when it mounts, and nothing else orders
+# the pool's mount after the data disks', so at boot it could miss a disk
+# mounted a moment later. One x-systemd.requires-mounts-for per data disk makes
+# the pool wait for them all. It also means the pool won't mount if one of them
+# fails to, rather than mounting the empty mount point on the root disk in its
+# place. A disk added by hand without a reboot isn't in the branch list until
+# the pool is remounted, and containers that bind-mount the pool keep the old
+# mount until they're restarted.
 
 # <device>                                  <mount point>               <type>          <options>  <dump> <pass>
 /dev/disk/by-id/<root-lv>                   /                           ext4            defaults   0 1
@@ -27,4 +36,4 @@ UUID=<scratch-uuid>                         /scratch                    ext4    
 {% endfor %}
 
 # mergerfs pool of the data disks
-{{ pms_data_mounts | map(attribute='mount') | join(':') }}  {{ storage_mount }}  fuse.mergerfs  cache.files=off,dropcacheonclose=true,category.create=mfs,minfreespace=200G,fsname=mergerfs  0 0
+{{ pms_data_mounts | map(attribute='mount') | join(':') }}  {{ storage_mount }}  fuse.mergerfs  cache.files=off,dropcacheonclose=true,category.create=mfs,minfreespace=200G,fsname=mergerfs{% for disk in pms_data_mounts %},x-systemd.requires-mounts-for={{ disk.mount }}{% endfor %}  0 0
