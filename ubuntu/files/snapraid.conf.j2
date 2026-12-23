@@ -1,15 +1,19 @@
 # File managed by Ansible - https://github.com/pedbarbosa/ansible
 
-parity {{ pms_parity_mount }}/snapraid.parity
+{% for parity in pms_parity_mounts %}
+{{ parity.name }} {{ parity.mount }}/snapraid.{{ parity.name }}
+{% endfor %}
+
 content /var/snapraid.content
 {% for disk in pms_data_mounts %}
 content {{ disk.mount }}/.snapraid.content
 {% endfor %}
+
 {% for disk in pms_data_mounts %}
 data {{ disk.name }} {{ disk.mount }}/
 {% endfor %}
 
-# Excludes hidden files and directories
+# Excludes
 exclude *.unrecoverable
 exclude /tmp/
 exclude /lost+found/

@@ -107,6 +107,8 @@
         owner: root
         group: root
         mode: 0644
+      # snapraidd spins down and SMART-checks the disks listed here
+      notify: pms - Reload snapraidd
 
     # snapraidd's notify_result: drops the reports that only say a disk's
     # Spin_Up_Time changed, and passes the rest to slack-notify

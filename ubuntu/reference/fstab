@@ -22,7 +22,9 @@ UUID=<scratch-uuid>                         /scratch                    ext4    
 {% for disk in pms_data_mounts %}
 /dev/disk/by-id/<{{ disk.name }}-disk-id>   {{ disk.mount }}            ext4            defaults   0 0
 {% endfor %}
-/dev/disk/by-id/<parity-disk-id>            {{ pms_parity_mount }}      ext4            defaults   0 0
+{% for parity in pms_parity_mounts %}
+/dev/disk/by-id/<{{ parity.name }}-disk-id> {{ parity.mount }}          ext4            defaults   0 0
+{% endfor %}
 
 # mergerfs pool of the data disks
 {{ pms_data_mounts | map(attribute='mount') | join(':') }}  {{ storage_mount }}  fuse.mergerfs  cache.files=off,dropcacheonclose=true,category.create=mfs,minfreespace=200G,fsname=mergerfs  0 0
