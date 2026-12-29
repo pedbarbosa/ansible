@@ -55,11 +55,26 @@ if [[ ! -r "$DC_FILE" ]]; then
     exit 1
 fi
 
-# A failed pull is reported, but the containers whose images did pull are still updated
+# ghcr.io (and lscr.io, which redirects there) sometimes throttles everyone at
+# once, e.g. "retry-after: 1.136779ms, allowed: 44000/minute", and it passes
+# within seconds. So a failed pull is retried before it's reported; layers that
+# already downloaded aren't fetched again. --quiet keeps the progress lines out
+# of the output, leaving just the errors.
+# A pull that still fails is reported, but the containers whose images did pull
+# are still updated.
+PULL_ATTEMPTS=3
 log "Pulling images..."
-if ! PULL_OUTPUT=$("${COMPOSE[@]}" pull 2>&1); then
-    add_error "docker compose pull" "$PULL_OUTPUT"
-fi
+for ((attempt = 1; ; attempt++)); do
+    if PULL_OUTPUT=$("${COMPOSE[@]}" pull --quiet 2>&1); then
+        break
+    fi
+    if ((attempt == PULL_ATTEMPTS)); then
+        add_error "docker compose pull ($PULL_ATTEMPTS attempts)" "$PULL_OUTPUT"
+        break
+    fi
+    log "Pull failed (attempt $attempt of $PULL_ATTEMPTS), retrying in $((attempt * 60))s:"$'\n'"$PULL_OUTPUT"
+    sleep $((attempt * 60))
+done
 
 log "Recreating containers with new images..."
 if ! UP_OUTPUT=$("${COMPOSE[@]}" up -d 2>&1); then
