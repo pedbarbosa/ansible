@@ -5,7 +5,9 @@
 # firmware upgrade is waiting. Run daily from cron (crontab.root).
 #
 #   no newer build          says nothing
-#   upgrade blocked         says why: the packages missing from the new
+#   same version, newer     says nothing (package-only rebuilds aren't
+#     packages                worth a daily message)
+#   upgrade blocked        says why: the packages missing from the new
 #                           release, and installed packages whose build failed
 #   upgrade possible        says it's safe to run `owut upgrade`
 #   owut itself failed      sends the end of its output
@@ -35,6 +37,12 @@ fi
 case "$out" in
 	*"upgrade not necessary"*) exit 0 ;;
 esac
+
+# Same release: owut still offers a rebuild whenever a package in the
+# release's feed has a newer revision than the installed one ("N packages are
+# out-of-date", then "safe to proceed"). That happens most days, so only a new
+# firmware version is worth a message.
+[ "$from" = "$to" ] && exit 0
 
 # The lines owut prints without --verbose that say whether to upgrade. The
 # build failures line has its details URL on the next line.
