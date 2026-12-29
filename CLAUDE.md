@@ -557,6 +557,13 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   other playbook here: a bad bridge/VLAN/IP push can sever SSH/LuCI access
   to the device outright, so this only ever stages the file — apply by
   hand, one device at a time, with console/physical access on standby.
+  - The router play first asserts that every interface in
+    `network.router.conf` (except `loopback`) is listed by a zone in
+    `local/router-firewall.conf`. An interface in no zone gets the defaults
+    (input and forward REJECT), so its clients get no DHCP and nothing says
+    why. That's how the `lab` VLAN first came up. The check only reads the
+    two files on the controller, so it runs in check mode too, and it runs
+    before the file is staged.
 - `openwrt/wireless.yml` (`/etc/config/wireless`) splits the file by what
   varies. The `wifi-device` sections depend on the hardware (path, band,
   htmode, txpower), so each group defines `openwrt_wifi_radios` in its own

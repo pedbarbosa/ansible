@@ -14,8 +14,13 @@
 #
 # The `lab` zone is what network.router.conf's `lab` interface (VLAN 30)
 # expects: internet only. DHCP and DNS from the router, nothing else on
-# the router or the LAN, and no forwarding into it. The `wan` zone (not
-# shown) comes from the device's own file.
+# the router or the LAN, and no forwarding into it. The `wan` and `iot`
+# zones (not shown) come from the device's own file.
+#
+# Every interface in openwrt/files/network.router.conf needs a zone here:
+# openwrt/network.yml refuses to stage the router's network file otherwise.
+# An interface in no zone gets the defaults above, so even its DHCP is
+# dropped.
 
 config defaults
 	option input 'REJECT'
