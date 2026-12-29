@@ -440,7 +440,10 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   find it.
 - `openwrt/cron.yml` also installs `/usr/bin/owut-check`, run daily at 08:00
   from `crontab.root`. It runs `owut check --verbose` and says nothing when
-  there's no newer build. Otherwise it posts whether the upgrade is blocked
+  there's no newer build, or when `Version-from` and `Version-to` are the
+  same release: owut still offers a rebuild ("safe to proceed") whenever a
+  package in the release's feed has a newer revision than the installed one,
+  which happens most days. Otherwise it posts whether the upgrade is blocked
   (listing packages missing from the new release and installed packages
   whose build failed) or safe to run. It parses owut's text, which has no
   machine-readable mode: the `Version-to` line, the "missing to-version" and
