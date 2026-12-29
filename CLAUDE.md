@@ -506,14 +506,14 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
 - `openwrt/dhcp.yml` (`/etc/config/dhcp`) covers `dnsmasq`/`dhcp`/`odhcpd`
   sections, branched on `'router' in group_names` inside
   `openwrt/files/dhcp.conf` — the router runs the actual DHCP server (`lan`/
-  `iot`/`wan` sections, `authoritative`/`sequential_ip`/`nonegcache`) and is
+  `iot`/`lab`/`wan` sections, `authoritative`/`sequential_ip`/`nonegcache`) and is
   the only host authorised to answer DNS or DHCP. APs are fully passive:
   `option port '0'` disables dnsmasq's own resolver (it previously marked
   `/lan/` as a strictly-local domain via `option local`, which made it
   NXDOMAIN local hostnames it had no records for instead of forwarding them —
-  the router is now the sole DNS answerer), and both `lan` and `iot` sections
-  carry `ignore '1'`/`ra 'disabled'`/`dhcpv6 'disabled'` so DHCP for both
-  VLANs is fully delegated to the router and IPv6 RA/DHCPv6 stay off
+  the router is now the sole DNS answerer), and the `lan`, `iot` and `lab` sections
+  carry `ignore '1'`/`ra 'disabled'`/`dhcpv6 'disabled'` so DHCP for every
+  VLAN is fully delegated to the router and IPv6 RA/DHCPv6 stay off
   network-wide (APs no longer run their own independent
   `ra`/`dhcpv6`/`ra_slaac` server as they did before). `domain` is the
   `domain` secret. Since the
