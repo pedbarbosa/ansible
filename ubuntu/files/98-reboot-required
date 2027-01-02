@@ -8,6 +8,10 @@
 # Without update-notifier nothing creates /var/run/reboot-required after a
 # kernel upgrade, so this also compares the running kernel with the newest one
 # in /boot. It's still read, in case another package creates it.
+#
+# An NVIDIA driver upgrade doesn't create it either, and the GPU stops working
+# until the reboot ("Driver/library version mismatch"), so the loaded nvidia
+# module is compared with the one installed for the running kernel.
 
 # 24-bit colours from the gruvbox_dark palette in starship.toml
 blue='131;165;152'
@@ -26,6 +30,14 @@ newest=$(find /boot -maxdepth 1 -name 'vmlinuz-*' -printf '%f\n' 2>/dev/null \
 reason=
 if [ -n "$newest" ] && [ "$newest" != "$running" ]; then
     reason="kernel $newest is installed, $running is running"
+fi
+
+if [ -r /sys/module/nvidia/version ]; then
+    loaded=$(cat /sys/module/nvidia/version)
+    installed=$(/sbin/modinfo -F version nvidia 2>/dev/null)
+    if [ -n "$installed" ] && [ "$installed" != "$loaded" ]; then
+        reason="${reason:+$reason; }NVIDIA driver $installed is installed, $loaded is loaded"
+    fi
 fi
 
 if [ -s /var/run/reboot-required.pkgs ]; then
