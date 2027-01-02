@@ -25,6 +25,7 @@ openwrt_collectd_dns_interfaces:
   - br-lan
   - br-lan.10
   - br-lan.20
+  - br-lan.30
 
 openwrt_collectd_thermal_devices:
   - cooling_device0

@@ -506,14 +506,14 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
 - `openwrt/dhcp.yml` (`/etc/config/dhcp`) covers `dnsmasq`/`dhcp`/`odhcpd`
   sections, branched on `'router' in group_names` inside
   `openwrt/files/dhcp.conf` — the router runs the actual DHCP server (`lan`/
-  `iot`/`wan` sections, `authoritative`/`sequential_ip`/`nonegcache`) and is
+  `iot`/`lab`/`wan` sections, `authoritative`/`sequential_ip`/`nonegcache`) and is
   the only host authorised to answer DNS or DHCP. APs are fully passive:
   `option port '0'` disables dnsmasq's own resolver (it previously marked
   `/lan/` as a strictly-local domain via `option local`, which made it
   NXDOMAIN local hostnames it had no records for instead of forwarding them —
-  the router is now the sole DNS answerer), and both `lan` and `iot` sections
-  carry `ignore '1'`/`ra 'disabled'`/`dhcpv6 'disabled'` so DHCP for both
-  VLANs is fully delegated to the router and IPv6 RA/DHCPv6 stay off
+  the router is now the sole DNS answerer), and the `lan`, `iot` and `lab` sections
+  carry `ignore '1'`/`ra 'disabled'`/`dhcpv6 'disabled'` so DHCP for every
+  VLAN is fully delegated to the router and IPv6 RA/DHCPv6 stay off
   network-wide (APs no longer run their own independent
   `ra`/`dhcpv6`/`ra_slaac` server as they did before). `domain` is the
   `domain` secret. Since the
@@ -557,6 +557,13 @@ first and prints a reminder to re-run with `-v` to apply. Keep this
   other playbook here: a bad bridge/VLAN/IP push can sever SSH/LuCI access
   to the device outright, so this only ever stages the file — apply by
   hand, one device at a time, with console/physical access on standby.
+  - The router play first asserts that every interface in
+    `network.router.conf` (except `loopback`) is listed by a zone in
+    `local/router-firewall.conf`. An interface in no zone gets the defaults
+    (input and forward REJECT), so its clients get no DHCP and nothing says
+    why. That's how the `lab` VLAN first came up. The check only reads the
+    two files on the controller, so it runs in check mode too, and it runs
+    before the file is staged.
 - `openwrt/wireless.yml` (`/etc/config/wireless`) splits the file by what
   varies. The `wifi-device` sections depend on the hardware (path, band,
   htmode, txpower), so each group defines `openwrt_wifi_radios` in its own

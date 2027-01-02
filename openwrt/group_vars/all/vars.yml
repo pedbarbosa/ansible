@@ -71,6 +71,8 @@ openwrt_leds: []
 # `network_last` writes `network` after `key`, where LuCI puts it for SSIDs
 # added in its UI. SSIDs OpenWrt set up itself have it after `device`. It
 # changes nothing on the device, but keeps the file in LuCI's order.
+# `lab` is for untrusted lab machines (VLAN 30, internet only, see
+# local/router-firewall.conf.example). It takes WPA2 or WPA3 and doesn't roam.
 openwrt_wifi_ifaces:
   - name: default
     network: lan
@@ -87,6 +89,12 @@ openwrt_wifi_ifaces:
     key: "{{ openwrt_wifi_iot_key }}"
     encryption: psk-mixed
     network_last: true
+  - name: lab
+    network: lab
+    bands: [2g]
+    ssid: "{{ openwrt_wifi_lab_ssid }}"
+    key: "{{ openwrt_wifi_lab_key }}"
+    encryption: sae-mixed
 
 # openwrt/wireless.yml (wireless.conf) - the 802.11r NAS ID on roaming SSIDs,
 # by the radio's band. It's the same on every device: with

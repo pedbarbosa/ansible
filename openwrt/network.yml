@@ -18,7 +18,34 @@
 - name: openwrt/network (router)
   hosts: router
   gather_facts: false
+  vars:
+    # Every interface the router template defines, and every network a zone
+    # in local/router-firewall.conf lists (`list network` as LuCI writes it,
+    # or the older space-separated `option network`). Commented-out lines
+    # don't count.
+    openwrt_router_interfaces: >-
+      {{ lookup('file', 'files/network.router.conf')
+         | regex_findall("^config interface '([^']+)'", multiline=True)
+         | difference(['loopback']) }}
+    openwrt_router_zone_networks: >-
+      {{ lookup('file', '../local/router-firewall.conf')
+         | regex_findall("^[ \t]*(?:list|option) network '([^']+)'", multiline=True)
+         | map('split') | flatten | unique }}
   tasks:
+    # An interface in no firewall zone gets the defaults (input and forward
+    # REJECT), so everything from it is silently dropped, DHCP included:
+    # clients join the SSID, get no address and give up. Check before staging
+    # the network file, rather than find out from a client that won't connect.
+    - name: openwrt - Check every router interface has a firewall zone
+      ansible.builtin.assert:
+        that: openwrt_router_interfaces | difference(openwrt_router_zone_networks) | length == 0
+        fail_msg: >-
+          No zone in local/router-firewall.conf lists
+          {{ openwrt_router_interfaces | difference(openwrt_router_zone_networks) | join(', ') }}.
+          Add a zone with `list network '<name>'` (see local/router-firewall.conf.example)
+          before staging network.router.conf.
+        quiet: true
+
     - name: openwrt - Configure network (router)
       community.openwrt.template:
         src: files/network.router.conf

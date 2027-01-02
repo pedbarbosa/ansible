@@ -3,7 +3,7 @@
 # on every host, and maindhcp is '0' (dnsmasq handles DHCPv4), so it has
 # nothing left to do anywhere. dnsmasq stays enabled only on the router
 # (the sole DNS/DHCP authority); on APs it's neutered by dhcp.conf itself
-# (port '0', DHCP ignored for both VLANs) but that alone would leave a
+# (port '0', DHCP ignored for every VLAN) but that alone would leave a
 # do-nothing daemon running, so it's stopped/disabled too.
 - name: openwrt/dhcp
   hosts: openwrt

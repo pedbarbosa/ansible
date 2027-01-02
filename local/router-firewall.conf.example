@@ -11,6 +11,16 @@
 # writes back) - zero indent on `config` lines, a single tab on `option`/
 # `list` lines. No YAML, so there's no indentation translation step to get
 # wrong or to clash with LuCI's own formatting.
+#
+# The `lab` zone is what network.router.conf's `lab` interface (VLAN 30)
+# expects: internet only. DHCP and DNS from the router, nothing else on
+# the router or the LAN, and no forwarding into it. The `wan` and `iot`
+# zones (not shown) come from the device's own file.
+#
+# Every interface in openwrt/files/network.router.conf needs a zone here:
+# openwrt/network.yml refuses to stage the router's network file otherwise.
+# An interface in no zone gets the defaults above, so even its DHCP is
+# dropped.
 
 config defaults
 	option input 'REJECT'
@@ -23,3 +33,28 @@ config zone
 	option output 'ACCEPT'
 	option forward 'ACCEPT'
 	list network 'lan'
+
+config zone
+	option name 'lab'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	list network 'lab'
+
+config forwarding
+	option src 'lab'
+	option dest 'wan'
+
+config rule
+	option name 'Allow-Lab-DHCP'
+	option src 'lab'
+	option proto 'udp'
+	option dest_port '67'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-Lab-DNS'
+	option src 'lab'
+	option proto 'tcp udp'
+	option dest_port '53'
+	option target 'ACCEPT'
